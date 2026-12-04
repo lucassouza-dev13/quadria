@@ -1,0 +1,27 @@
+import express from "express";
+import cors from "cors";
+
+import { env } from "./config/env.js";
+import { healthRouter } from "./routes/health.routes.js";
+
+const app = express();
+
+app.disable("x-powered-by");
+
+app.use(
+  cors({
+    origin: env.CORS_ORIGIN,
+  })
+);
+
+app.use(express.json());
+
+app.use("/api/health", healthRouter);
+
+app.use((_req, res) => {
+  return res.status(404).json({
+    error: "Rota não encontrada",
+  });
+});
+
+export { app };
