@@ -11,6 +11,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z
     .url()
     .default("http://localhost:5173"),
+
+  DATABASE_URL: z.url().optional(),
 });
 
 const result = envSchema.safeParse(process.env);
