@@ -1,12 +1,12 @@
 
 import { useEffect } from "react";
 import {
+  ArrowLeft,
   Compass,
   Search,
-  SlidersHorizontal,
   SearchX,
+  SlidersHorizontal,
   X,
-  ArrowLeft,
 } from "lucide-react";
 import {
   Link,
@@ -14,23 +14,14 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router";
-import { stories } from "../data/stories";
+
 import { StoryCard } from "../components/StoryCard";
+import { useStories } from "../hooks/useStories";
+import { useCategories } from "../hooks/useCategories";
 
 type SortOption = "recent" | "title-asc" | "title-desc";
 
-const genres = [
-  "Todos",
-  ...Array.from(
-    new Set(stories.map((story) => story.genre))
-  ).sort((a, b) => a.localeCompare(b, "pt-BR")),
-];
-
-const statuses = [
-  "Todos",
-  "Em andamento",
-  "Concluída",
-];
+const statuses = ["Todos", "Em andamento", "Concluída"];
 
 function normalizeText(value: string) {
   return value
@@ -46,19 +37,32 @@ export function Explore() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Recuperar filtros da URL.
+  // Consultas à API
+  const storiesQuery = useStories();
+  const categoriesQuery = useCategories();
+
+  const stories = storiesQuery.data?.data ?? [];
+
+  const genres = [
+    "Todos",
+    ...(categoriesQuery.data?.data ?? [])
+      .map((category) => category.name)
+      .sort((a, b) => a.localeCompare(b, "pt-BR")),
+  ];
+
+  const isPending =
+    storiesQuery.isPending || categoriesQuery.isPending;
+
+  const isError =
+    storiesQuery.isError || categoriesQuery.isError;
+
+  // Recuperar filtros da URL
   const search = searchParams.get("q") ?? "";
+  const genreParam = searchParams.get("genre") ?? "Todos";
+  const statusParam = searchParams.get("status") ?? "Todos";
+  const sortParam = searchParams.get("sort") ?? "recent";
 
-  const genreParam =
-    searchParams.get("genre") ?? "Todos";
-
-  const statusParam =
-    searchParams.get("status") ?? "Todos";
-
-  const sortParam =
-    searchParams.get("sort") ?? "recent";
-
-  // Validar os parâmetros recebidos.
+  // Validar os parâmetros recebidos
   const genre = genres.includes(genreParam)
     ? genreParam
     : "Todos";
@@ -68,12 +72,11 @@ export function Explore() {
     : "Todos";
 
   const sort: SortOption =
-    sortParam === "title-asc" ||
-    sortParam === "title-desc"
+    sortParam === "title-asc" || sortParam === "title-desc"
       ? sortParam
       : "recent";
 
-  // Atualizar um filtro sem perder os demais.
+  // Atualizar um filtro sem perder os demais
   function updateFilter(
     key: string,
     value: string,
@@ -101,16 +104,14 @@ export function Explore() {
     );
   }
 
-  // Navegação até as categorias.
+  // Navegação até as categorias
   useEffect(() => {
     if (location.hash === "#categorias") {
       const frame = requestAnimationFrame(() => {
-        document
-          .getElementById("categorias")
-          ?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
+        document.getElementById("categorias")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
       });
 
       return () => cancelAnimationFrame(frame);
@@ -122,29 +123,30 @@ export function Explore() {
     });
   }, [location.pathname, location.hash]);
 
+  // Pesquisa, filtros e ordenação
   const normalizedSearch = normalizeText(search);
 
   const filteredStories = stories
     .filter((story) => {
       const matchesSearch =
-        normalizeText(story.title).includes(
-          normalizedSearch
-        ) ||
-        normalizeText(story.author).includes(
-          normalizedSearch
-        );
+        normalizeText(story.title).includes(normalizedSearch) ||
+        normalizeText(story.author).includes(normalizedSearch);
 
       const matchesGenre =
-        genre === "Todos" || story.genre === genre;
+        genre === "Todos" ||
+        story.categories.some(
+          (category) => category.name === genre
+        );
+
+      const storyStatus =
+        story.status === "completed"
+          ? "Concluída"
+          : "Em andamento";
 
       const matchesStatus =
-        status === "Todos" || story.status === status;
+        status === "Todos" || storyStatus === status;
 
-      return (
-        matchesSearch &&
-        matchesGenre &&
-        matchesStatus
-      );
+      return matchesSearch && matchesGenre && matchesStatus;
     })
     .sort((a, b) => {
       if (sort === "title-asc") {
@@ -155,15 +157,19 @@ export function Explore() {
         return b.title.localeCompare(a.title, "pt-BR");
       }
 
-      return b.id - a.id;
+      return (
+        Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+        b.id - a.id
+      );
     });
 
   const hasActiveFilters =
     search !== "" ||
-    genre !== "Todos" ||
+    genreParam !== "Todos" ||
     status !== "Todos" ||
     sort !== "recent";
 
+  // Limpar todos os filtros
   function clearFilters() {
     navigate(
       {
@@ -173,6 +179,12 @@ export function Explore() {
       },
       { replace: true }
     );
+  }
+
+  // Tentar carregar os dados novamente
+  function retryQueries() {
+    void storiesQuery.refetch();
+    void categoriesQuery.refetch();
   }
 
   return (
@@ -188,10 +200,7 @@ export function Explore() {
 
       {/* Cabeçalho */}
       <div className="flex items-center gap-4">
-        <Compass
-          size={32}
-          className="text-yellow-400"
-        />
+        <Compass size={32} className="text-yellow-400" />
 
         <h1 className="text-3xl font-black sm:text-4xl">
           Explorar histórias
@@ -246,9 +255,7 @@ export function Explore() {
               className="text-yellow-400"
             />
 
-            <h2 className="text-sm font-bold">
-              Filtros
-            </h2>
+            <h2 className="text-sm font-bold">Filtros</h2>
           </div>
 
           {hasActiveFilters && (
@@ -269,25 +276,35 @@ export function Explore() {
             Gêneros
           </p>
 
-          <div className="flex flex-wrap gap-2">
-            {genres.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() =>
-                  updateFilter("genre", item, "Todos")
-                }
-                aria-pressed={genre === item}
-                className={`cursor-pointer rounded-lg border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                  genre === item
-                    ? "border-yellow-400 bg-yellow-400 text-black"
-                    : "border-white/10 bg-[#242424] text-gray-300 hover:border-yellow-400/40 hover:text-white"
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
+          {categoriesQuery.isPending ? (
+            <p role="status" className="text-sm text-gray-500">
+              Carregando categorias...
+            </p>
+          ) : categoriesQuery.isError ? (
+            <p className="text-sm text-gray-400">
+              Não foi possível carregar as categorias.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {genres.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() =>
+                    updateFilter("genre", item, "Todos")
+                  }
+                  aria-pressed={genre === item}
+                  className={`cursor-pointer rounded-lg border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                    genre === item
+                      ? "border-yellow-400 bg-yellow-400 text-black"
+                      : "border-white/10 bg-[#242424] text-gray-300 hover:border-yellow-400/40 hover:text-white"
+                  }`}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Status e ordenação */}
@@ -304,19 +321,13 @@ export function Explore() {
               id="story-status"
               value={status}
               onChange={(event) =>
-                updateFilter(
-                  "status",
-                  event.target.value,
-                  "Todos"
-                )
+                updateFilter("status", event.target.value, "Todos")
               }
               className="w-full cursor-pointer rounded-xl border border-white/10 bg-[#101010] px-4 py-3 text-sm text-white outline-none transition focus:border-yellow-400"
             >
               {statuses.map((item) => (
                 <option key={item} value={item}>
-                  {item === "Todos"
-                    ? "Todos os status"
-                    : item}
+                  {item === "Todos" ? "Todos os status" : item}
                 </option>
               ))}
             </select>
@@ -334,25 +345,13 @@ export function Explore() {
               id="story-sort"
               value={sort}
               onChange={(event) =>
-                updateFilter(
-                  "sort",
-                  event.target.value,
-                  "recent"
-                )
+                updateFilter("sort", event.target.value, "recent")
               }
               className="w-full cursor-pointer rounded-xl border border-white/10 bg-[#101010] px-4 py-3 text-sm text-white outline-none transition focus:border-yellow-400"
             >
-              <option value="recent">
-                Mais recentes
-              </option>
-
-              <option value="title-asc">
-                Título (A-Z)
-              </option>
-
-              <option value="title-desc">
-                Título (Z-A)
-              </option>
+              <option value="recent">Mais recentes</option>
+              <option value="title-asc">Título (A-Z)</option>
+              <option value="title-desc">Título (Z-A)</option>
             </select>
           </div>
         </div>
@@ -365,25 +364,50 @@ export function Explore() {
             Catálogo de histórias
           </h2>
 
-          <p
-            aria-live="polite"
-            className="text-sm text-gray-400"
-          >
-            <span className="font-semibold text-yellow-400">
-              {filteredStories.length}
-            </span>{" "}
-            {filteredStories.length === 1
-              ? "história encontrada"
-              : "histórias encontradas"}
-          </p>
+          {!isPending && !isError && (
+            <p aria-live="polite" className="text-sm text-gray-400">
+              <span className="font-semibold text-yellow-400">
+                {filteredStories.length}
+              </span>{" "}
+              {filteredStories.length === 1
+                ? "história encontrada"
+                : "histórias encontradas"}
+            </p>
+          )}
         </div>
 
-        {filteredStories.length === 0 ? (
+        {isError ? (
+          /* Erro na requisição */
+          <div className="py-12 text-center">
+            <p role="alert" className="text-gray-400">
+              Não foi possível carregar o catálogo.
+            </p>
+
+            <button
+              type="button"
+              onClick={retryQueries}
+              disabled={
+                storiesQuery.isFetching || categoriesQuery.isFetching
+              }
+              className="mt-4 cursor-pointer rounded-xl bg-yellow-400 px-5 py-3 font-bold text-black transition hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {storiesQuery.isFetching || categoriesQuery.isFetching
+                ? "Carregando..."
+                : "Tentar novamente"}
+            </button>
+          </div>
+        ) : isPending ? (
+          /* Carregamento */
+          <p
+            role="status"
+            className="py-12 text-center text-gray-400"
+          >
+            Carregando catálogo...
+          </p>
+        ) : filteredStories.length === 0 ? (
+          /* Nenhum resultado encontrado */
           <div className="flex flex-col items-center rounded-2xl border border-dashed border-white/15 bg-[#191919] px-6 py-16 text-center">
-            <SearchX
-              size={48}
-              className="text-gray-600"
-            />
+            <SearchX size={48} className="text-gray-600" />
 
             <h3 className="mt-5 text-xl font-bold">
               Nenhuma história encontrada
@@ -405,14 +429,19 @@ export function Explore() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 sm:gap-x-6">
+          /* Cards das histórias */
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 xl:grid-cols-5">
             {filteredStories.map((story) => (
               <StoryCard
                 key={story.id}
                 title={story.title}
                 author={story.author}
-                genre={story.genre}
-                image={story.image}
+                genre={
+                  story.categories
+                    .map((category) => category.name)
+                    .join(" · ") || "Sem categoria"
+                }
+                image={story.coverUrl}
                 slug={story.slug}
               />
             ))}

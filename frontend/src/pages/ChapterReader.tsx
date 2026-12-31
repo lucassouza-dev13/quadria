@@ -15,7 +15,16 @@ import {
   Rows3,
   ImageOff,
 } from "lucide-react";
-import { stories } from "../data/stories";
+
+import { ApiError } from "../api/client";
+import { useStory } from "../hooks/useStory";
+import { useChapters } from "../hooks/useChapters";
+import { useChapter } from "../hooks/useChapter";
+import type { Story } from "../types/story.types";
+import type {
+  Chapter,
+  ChapterWithPages,
+} from "../types/chapter.types";
 import {
   getReadingProgress,
   saveReadingProgress,
@@ -23,14 +32,19 @@ import {
 
 type ReadingMode = "vertical" | "page";
 
-const DEMO_PAGES = Array.from({ length: 5 }, () => "");
-
 type ReaderPageProps = {
-  image?: string;
+  image: string;
   pageNumber: number;
   eager?: boolean;
 };
 
+type ReaderContentProps = {
+  story: Story;
+  chapter: ChapterWithPages;
+  chapters: Chapter[];
+};
+
+// Renderização individual de uma página
 function ReaderPage({
   image,
   pageNumber,
@@ -54,52 +68,176 @@ function ReaderPage({
   return (
     <div className="flex aspect-[3/4] items-center justify-center rounded-lg border border-white/10 bg-[#202020]">
       <div className="px-4 text-center">
-        {hasError ? (
-          <ImageOff
-            size={36}
-            className="mx-auto text-gray-500"
-          />
-        ) : (
-          <BookOpen
-            size={36}
-            className="mx-auto text-yellow-400"
-          />
-        )}
+        <ImageOff
+          size={36}
+          className="mx-auto text-gray-500"
+        />
 
         <p className="mt-4 text-xl font-bold">
           Página {pageNumber}
         </p>
 
         <p className="mt-2 text-sm text-gray-500">
-          {hasError
-            ? "Não foi possível carregar a imagem."
-            : "Ilustração demonstrativa"}
+          Não foi possível carregar a imagem.
         </p>
       </div>
     </div>
   );
 }
 
+// Consultas à API
 export function ChapterReader() {
-  const { slug, chapterId } = useParams();
-  const navigate = useNavigate();
+  const { slug = "", chapterId = "" } = useParams();
 
-  const story = stories.find((item) => item.slug === slug);
+  const chapterNumber = Number(chapterId);
 
-  const chapter = story?.chapters.find(
-    (item) => item.id === Number(chapterId)
+  const isValidChapter =
+    /^\d+$/.test(chapterId) &&
+    Number.isInteger(chapterNumber) &&
+    chapterNumber > 0 &&
+    chapterNumber <= 2147483647;
+
+  const storyQuery = useStory(slug);
+  const chaptersQuery = useChapters(slug);
+  const chapterQuery = useChapter(
+    slug,
+    isValidChapter ? chapterNumber : 0
   );
 
-  const pages = chapter?.pages?.length
-    ? chapter.pages
-    : DEMO_PAGES;
+  const story = storyQuery.data?.data;
+  const chapters = chaptersQuery.data?.data ?? [];
+  const chapter = chapterQuery.data?.data;
 
+  const queries = [
+    storyQuery,
+    chaptersQuery,
+    chapterQuery,
+  ];
+
+  const isPending = queries.some(
+    (query) => query.isPending
+  );
+
+  const isError = queries.some(
+    (query) => query.isError
+  );
+
+  const isFetching = queries.some(
+    (query) => query.isFetching
+  );
+
+  const isNotFound =
+    !slug ||
+    !isValidChapter ||
+    queries.some(
+      (query) =>
+        query.error instanceof ApiError &&
+        query.error.status === 404
+    );
+
+  function retryQueries() {
+    void storyQuery.refetch();
+    void chaptersQuery.refetch();
+    void chapterQuery.refetch();
+  }
+
+  // Capítulo inexistente
+  if (isNotFound) {
+    return (
+      <section className="mx-auto min-h-[70vh] max-w-7xl px-4 py-16">
+        <h1 className="text-3xl font-bold">
+          Capítulo não encontrado
+        </h1>
+
+        <p className="mt-4 text-gray-400">
+          O capítulo solicitado não está disponível.
+        </p>
+
+        <Link
+          to={story ? `/historias/${story.slug}` : "/"}
+          className="mt-6 inline-flex items-center gap-2 text-yellow-400 hover:text-yellow-300"
+        >
+          <ArrowLeft size={18} />
+          {story ? "Voltar à história" : "Voltar ao início"}
+        </Link>
+      </section>
+    );
+  }
+
+  // Erro na requisição
+  if (isError) {
+    return (
+      <section className="mx-auto min-h-[70vh] max-w-7xl px-4 py-16">
+        <h1 className="text-3xl font-bold">
+          Não foi possível carregar o capítulo
+        </h1>
+
+        <p role="alert" className="mt-4 text-gray-400">
+          Ocorreu um erro ao consultar os dados.
+          Tente novamente em alguns instantes.
+        </p>
+
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            onClick={retryQueries}
+            disabled={isFetching}
+            className="cursor-pointer rounded-xl bg-yellow-400 px-5 py-3 font-bold text-black transition hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isFetching
+              ? "Carregando..."
+              : "Tentar novamente"}
+          </button>
+
+          <Link
+            to={`/historias/${slug}`}
+            className="inline-flex items-center gap-2 text-yellow-400"
+          >
+            <ArrowLeft size={18} />
+            Voltar à história
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  // Carregamento
+  if (isPending || !story || !chapter) {
+    return (
+      <section className="mx-auto min-h-[70vh] max-w-7xl px-4 py-16">
+        <p role="status" className="text-center text-gray-400">
+          Carregando capítulo...
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <ReaderContent
+      key={`${story.slug}/${chapter.number}`}
+      story={story}
+      chapter={chapter}
+      chapters={chapters}
+    />
+  );
+}
+
+// Conteúdo e funcionalidades do leitor
+function ReaderContent({
+  story,
+  chapter,
+  chapters,
+}: ReaderContentProps) {
+  const navigate = useNavigate();
+
+  const pages = chapter.pages;
   const totalPages = pages.length;
+  const hasPages = totalPages > 0;
 
-  const chapterKey = `${slug}/${chapterId}`;
+  const chapterKey = `${story.slug}/${chapter.number}`;
 
   const [initialProgress] = useState(() =>
-    slug ? getReadingProgress(slug) : undefined
+    getReadingProgress(story.slug)
   );
 
   const [readingMode, setReadingMode] =
@@ -111,8 +249,8 @@ export function ChapterReader() {
 
   const [currentPage, setCurrentPage] = useState(() => {
     if (
-      initialProgress &&
-      initialProgress.chapterId === Number(chapterId) &&
+      hasPages &&
+      initialProgress?.chapterId === chapter.number &&
       Number.isInteger(initialProgress.currentPage)
     ) {
       return Math.max(
@@ -127,25 +265,22 @@ export function ChapterReader() {
     return 0;
   });
 
-  const [previousChapterKey, setPreviousChapterKey] =
-    useState(chapterKey);
+  const activePage = Math.max(
+    0,
+    Math.min(currentPage, totalPages - 1)
+  );
 
   const [scrollTarget, setScrollTarget] =
     useState<number | null>(currentPage);
 
   const readingAreaRef = useRef<HTMLDivElement>(null);
 
-  if (previousChapterKey !== chapterKey) {
-    setPreviousChapterKey(chapterKey);
-    setCurrentPage(0);
-    setScrollTarget(0);
-  }
-
-  // Restaurar a posição de leitura.
+  // Restaurar a posição de leitura
   useLayoutEffect(() => {
     if (scrollTarget === null) return;
 
     if (
+      hasPages &&
       readingMode === "vertical" &&
       scrollTarget > 0
     ) {
@@ -164,11 +299,11 @@ export function ChapterReader() {
         behavior: "instant",
       });
     }
-  }, [chapterKey, readingMode, scrollTarget]);
+  }, [readingMode, scrollTarget, hasPages]);
 
-  // Identificar a página visível no modo vertical.
+  // Identificar a página visível no modo vertical
   useEffect(() => {
-    if (readingMode !== "vertical" || !chapter) {
+    if (readingMode !== "vertical" || !hasPages) {
       return;
     }
 
@@ -252,17 +387,17 @@ export function ChapterReader() {
         updateVisiblePage
       );
     };
-  }, [chapterKey, readingMode, chapter]);
+  }, [readingMode, hasPages, pages]);
 
-  // Salvar automaticamente o progresso.
+  // Salvar automaticamente o progresso
   useEffect(() => {
-    if (!story || !chapter) return;
+    if (!hasPages) return;
 
     try {
       saveReadingProgress({
         storySlug: story.slug,
-        chapterId: chapter.id,
-        currentPage,
+        chapterId: chapter.number,
+        currentPage: activePage,
         totalPages,
         readingMode,
       });
@@ -273,16 +408,17 @@ export function ChapterReader() {
       );
     }
   }, [
-    story,
-    chapter,
-    currentPage,
+    story.slug,
+    chapter.number,
+    activePage,
     totalPages,
     readingMode,
+    hasPages,
   ]);
 
-  // Navegação pelo teclado.
+  // Navegação pelo teclado
   useEffect(() => {
-    if (readingMode !== "page" || !chapter) return;
+    if (readingMode !== "page" || !hasPages) return;
 
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target;
@@ -309,7 +445,7 @@ export function ChapterReader() {
         event.preventDefault();
 
         setCurrentPage((page) =>
-          Math.max(0, page - 1)
+          Math.max(0, Math.min(page, totalPages - 1) - 1)
         );
       }
 
@@ -330,45 +466,31 @@ export function ChapterReader() {
         handleKeyDown
       );
     };
-  }, [readingMode, totalPages, chapter]);
+  }, [readingMode, totalPages, hasPages]);
 
-  const chapterIndex =
-    story?.chapters.findIndex(
-      (item) => item.id === Number(chapterId)
-    ) ?? -1;
+  // Navegação entre capítulos
+  const chapterIndex = chapters.findIndex(
+    (item) => item.number === chapter.number
+  );
 
   const previousChapter =
     chapterIndex > 0
-      ? story?.chapters[chapterIndex - 1]
+      ? chapters[chapterIndex - 1]
       : undefined;
 
   const nextChapter =
-    story && chapterIndex >= 0
-      ? story.chapters[chapterIndex + 1]
+    chapterIndex >= 0
+      ? chapters[chapterIndex + 1]
       : undefined;
 
-  if (!story || !chapter) {
-    return (
-      <section className="mx-auto min-h-[70vh] max-w-7xl px-4 py-16">
-        <h1 className="text-3xl font-bold">
-          Capítulo não encontrado
-        </h1>
-
-        <Link
-          to="/"
-          className="mt-6 inline-flex items-center gap-2 text-yellow-400"
-        >
-          <ArrowLeft size={18} />
-          Voltar ao início
-        </Link>
-      </section>
-    );
-  }
+  const progressPercentage = hasPages
+    ? ((activePage + 1) / totalPages) * 100
+    : 0;
 
   function changeMode(mode: ReadingMode) {
     if (mode === readingMode) return;
 
-    setScrollTarget(currentPage);
+    setScrollTarget(activePage);
     setReadingMode(mode);
   }
 
@@ -391,7 +513,7 @@ export function ChapterReader() {
           </p>
 
           <h1 className="mt-3 text-2xl font-bold sm:text-3xl">
-            Capítulo {chapter.id}: {chapter.title}
+            Capítulo {chapter.number}: {chapter.title}
           </h1>
 
           <p className="mt-2 text-sm text-gray-500">
@@ -404,7 +526,7 @@ export function ChapterReader() {
         <div className="mx-auto mt-6 max-w-sm">
           <select
             aria-label="Selecionar capítulo"
-            value={chapter.id}
+            value={chapter.number}
             onChange={(event) =>
               navigate(
                 `/historias/${story.slug}/capitulos/${event.target.value}`
@@ -412,165 +534,185 @@ export function ChapterReader() {
             }
             className="w-full cursor-pointer rounded-xl border border-white/15 bg-[#202020] px-4 py-3 text-sm font-medium text-white outline-none transition hover:border-yellow-400/50 focus:border-yellow-400"
           >
-            {story.chapters.map((item) => (
-              <option key={item.id} value={item.id}>
-                Capítulo {item.id} — {item.title}
+            {chapters.map((item) => (
+              <option key={item.id} value={item.number}>
+                Capítulo {item.number} — {item.title}
               </option>
             ))}
           </select>
         </div>
 
-        {/* Seletor de leitura */}
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => changeMode("vertical")}
-            aria-pressed={readingMode === "vertical"}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
-              readingMode === "vertical"
-                ? "bg-yellow-400 text-black"
-                : "border border-white/15 bg-[#222] text-gray-300 hover:bg-[#333]"
-            }`}
-          >
-            <Rows3 size={18} />
-            Vertical
-          </button>
-
-          <button
-            type="button"
-            onClick={() => changeMode("page")}
-            aria-pressed={readingMode === "page"}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
-              readingMode === "page"
-                ? "bg-yellow-400 text-black"
-                : "border border-white/15 bg-[#222] text-gray-300 hover:bg-[#333]"
-            }`}
-          >
-            <Columns2 size={18} />
-            Página
-          </button>
-        </div>
-
-        {/* Indicador de progresso */}
-        <div className="mx-auto mt-6 max-w-sm">
-          <div className="mb-2 flex items-center justify-between text-xs text-gray-400">
-            <span>
-              Página {currentPage + 1} de {totalPages}
-            </span>
-
-            <span className="font-semibold text-yellow-400">
-              {Math.round(
-                ((currentPage + 1) / totalPages) * 100
-              )}%
-            </span>
-          </div>
-
-          <div
-            role="progressbar"
-            aria-label="Progresso no capítulo"
-            aria-valuemin={0}
-            aria-valuemax={totalPages}
-            aria-valuenow={currentPage + 1}
-            className="h-1.5 overflow-hidden rounded-full bg-white/10"
-          >
-            <div
-              className="h-full rounded-full bg-yellow-400 transition-all duration-300"
-              style={{
-                width: `${
-                  ((currentPage + 1) / totalPages) * 100
-                }%`,
-              }}
+        {!hasPages ? (
+          /* Capítulo sem páginas cadastradas */
+          <div className="mx-auto mt-10 flex max-w-3xl flex-col items-center rounded-2xl border border-dashed border-white/15 bg-[#191919] px-6 py-16 text-center">
+            <BookOpen
+              size={48}
+              className="text-yellow-400"
             />
+
+            <h2 className="mt-5 text-xl font-bold">
+              Conteúdo indisponível
+            </h2>
+
+            <p className="mt-3 max-w-md text-sm leading-6 text-gray-400">
+              Este capítulo ainda não possui páginas
+              publicadas. Volte em outro momento.
+            </p>
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Seletor de leitura */}
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => changeMode("vertical")}
+                aria-pressed={readingMode === "vertical"}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
+                  readingMode === "vertical"
+                    ? "bg-yellow-400 text-black"
+                    : "border border-white/15 bg-[#222] text-gray-300 hover:bg-[#333]"
+                }`}
+              >
+                <Rows3 size={18} />
+                Vertical
+              </button>
 
-        {/* Área de leitura */}
-        <div
-          ref={readingAreaRef}
-          className="mx-auto mt-8 max-w-3xl"
-        >
-          {readingMode === "vertical" ? (
-            <div className="space-y-3">
-              {pages.map((image, index) => (
-                <div
-                  key={`${chapterKey}-${index}-${image}`}
-                  data-page-index={index}
-                  className="min-h-[100px] scroll-mt-4"
-                >
-                  <ReaderPage
-                    image={image}
-                    pageNumber={index + 1}
-                    eager={
-                      index === 0 ||
-                      index <= (scrollTarget ?? 0)
-                    }
-                  />
-                </div>
-              ))}
+              <button
+                type="button"
+                onClick={() => changeMode("page")}
+                aria-pressed={readingMode === "page"}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
+                  readingMode === "page"
+                    ? "bg-yellow-400 text-black"
+                    : "border border-white/15 bg-[#222] text-gray-300 hover:bg-[#333]"
+                }`}
+              >
+                <Columns2 size={18} />
+                Página
+              </button>
             </div>
-          ) : (
-            <div>
-              <ReaderPage
-                key={`${chapterKey}-${currentPage}-${pages[currentPage]}`}
-                image={pages[currentPage]}
-                pageNumber={currentPage + 1}
-                eager
-              />
 
-              {/* Navegação entre páginas */}
-              <div className="mt-6 flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  aria-label="Página anterior"
-                  disabled={currentPage === 0}
-                  onClick={() =>
-                    setCurrentPage((page) =>
-                      Math.max(0, page - 1)
-                    )
-                  }
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-3 text-sm font-semibold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronLeft size={18} />
-
-                  <span className="hidden sm:inline">
-                    Anterior
-                  </span>
-                </button>
-
-                <span
-                  aria-live="polite"
-                  className="text-sm text-gray-400"
-                >
-                  {currentPage + 1} / {totalPages}
+            {/* Indicador de progresso */}
+            <div className="mx-auto mt-6 max-w-sm">
+              <div className="mb-2 flex items-center justify-between text-xs text-gray-400">
+                <span>
+                  Página {activePage + 1} de {totalPages}
                 </span>
 
-                <button
-                  type="button"
-                  aria-label="Próxima página"
-                  disabled={currentPage === totalPages - 1}
-                  onClick={() =>
-                    setCurrentPage((page) =>
-                      Math.min(totalPages - 1, page + 1)
-                    )
-                  }
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-3 text-sm font-semibold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <span className="hidden sm:inline">
-                    Próxima
-                  </span>
+                <span className="font-semibold text-yellow-400">
+                  {Math.round(progressPercentage)}%
+                </span>
+              </div>
 
-                  <ChevronRight size={18} />
-                </button>
+              <div
+                role="progressbar"
+                aria-label="Progresso no capítulo"
+                aria-valuemin={0}
+                aria-valuemax={totalPages}
+                aria-valuenow={activePage + 1}
+                className="h-1.5 overflow-hidden rounded-full bg-white/10"
+              >
+                <div
+                  className="h-full rounded-full bg-yellow-400 transition-all duration-300"
+                  style={{
+                    width: `${progressPercentage}%`,
+                  }}
+                />
               </div>
             </div>
-          )}
-        </div>
+
+            {/* Área de leitura */}
+            <div
+              ref={readingAreaRef}
+              className="mx-auto mt-8 max-w-3xl"
+            >
+              {readingMode === "vertical" ? (
+                <div className="space-y-3">
+                  {pages.map((page, index) => (
+                    <div
+                      key={`${page.id}-${page.imageUrl}`}
+                      data-page-index={index}
+                      className="min-h-[100px] scroll-mt-4"
+                    >
+                      <ReaderPage
+                        image={page.imageUrl}
+                        pageNumber={page.pageNumber}
+                        eager={
+                          index === 0 ||
+                          index <= (scrollTarget ?? 0)
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div>
+                  <ReaderPage
+                    key={`${chapterKey}-${activePage}-${pages[activePage].imageUrl}`}
+                    image={pages[activePage].imageUrl}
+                    pageNumber={pages[activePage].pageNumber}
+                    eager
+                  />
+
+                  {/* Navegação entre páginas */}
+                  <div className="mt-6 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      aria-label="Página anterior"
+                      disabled={activePage === 0}
+                      onClick={() =>
+                        setCurrentPage(
+                          Math.max(0, activePage - 1)
+                        )
+                      }
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-3 text-sm font-semibold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft size={18} />
+
+                      <span className="hidden sm:inline">
+                        Anterior
+                      </span>
+                    </button>
+
+                    <span
+                      aria-live="polite"
+                      className="text-sm text-gray-400"
+                    >
+                      {activePage + 1} / {totalPages}
+                    </span>
+
+                    <button
+                      type="button"
+                      aria-label="Próxima página"
+                      disabled={activePage === totalPages - 1}
+                      onClick={() =>
+                        setCurrentPage(
+                          Math.min(
+                            totalPages - 1,
+                            activePage + 1
+                          )
+                        )
+                      }
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-3 text-sm font-semibold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span className="hidden sm:inline">
+                        Próxima
+                      </span>
+
+                      <ChevronRight size={18} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         {/* Navegação entre capítulos */}
         <div className="mx-auto mt-12 flex max-w-3xl flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-8">
           {previousChapter ? (
             <Link
-              to={`/historias/${story.slug}/capitulos/${previousChapter.id}`}
+              to={`/historias/${story.slug}/capitulos/${previousChapter.number}`}
               className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-5 py-3 font-semibold text-white transition hover:bg-white/10"
             >
               <ChevronLeft size={19} />
@@ -584,7 +726,7 @@ export function ChapterReader() {
 
           {nextChapter ? (
             <Link
-              to={`/historias/${story.slug}/capitulos/${nextChapter.id}`}
+              to={`/historias/${story.slug}/capitulos/${nextChapter.number}`}
               className="inline-flex items-center gap-2 rounded-xl bg-yellow-400 px-5 py-3 font-bold text-black transition hover:bg-yellow-300"
             >
               Próximo capítulo
