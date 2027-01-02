@@ -18,3 +18,25 @@ export interface Story {
   createdAt: Date;
   updatedAt: Date;
 }
+export type StorySort =
+  | "recent"
+  | "oldest"
+  | "title"
+  | "title-desc";
+
+export interface StoryFilters {
+  search?: string;
+  category?: string;
+  status?: StoryStatus;
+  sort: StorySort;
+  page: number;
+  limit: number;
+}
+
+export interface PaginatedStories {
+  data: Story[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}

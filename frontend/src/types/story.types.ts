@@ -1,5 +1,11 @@
 export type StoryStatus = 'ongoing' | 'completed'
 
+export type StorySort =
+  | 'recent'
+  | 'oldest'
+  | 'title'
+  | 'title-desc'
+
 export interface Category {
   id: number
   name: string
@@ -19,7 +25,19 @@ export interface Story {
   updatedAt: string
 }
 
+export interface StoryFilters {
+  search?: string
+  category?: string
+  status?: StoryStatus
+  sort?: StorySort
+  page?: number
+  limit?: number
+}
+
 export interface StoriesResponse {
   data: Story[]
   total: number
+  page: number
+  limit: number
+  totalPages: number
 }

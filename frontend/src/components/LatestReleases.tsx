@@ -4,7 +4,11 @@ import { StoryCard } from './StoryCard'
 import { useStories } from '../hooks/useStories'
 
 export function LatestReleases() {
-  const { data, isPending, isError, refetch } = useStories()
+  const { data, isPending, isError, refetch } = useStories({
+  sort: 'recent',
+  page: 1,
+  limit: 10,
+})
 
   const stories = data?.data ?? []
 

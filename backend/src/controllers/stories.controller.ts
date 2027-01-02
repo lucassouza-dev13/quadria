@@ -5,17 +5,30 @@ import {
   getStoryBySlug,
 } from "../services/stories.service.js";
 
+import { storyFiltersSchema } from "../schemas/story.schema.js";
+
 export async function getStories(
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> {
   try {
-    const stories = await listStories();
+    const validation = storyFiltersSchema.safeParse(req.query);
 
-    res.status(200).json({
-      data: stories,
-      total: stories.length,
-    });
+    if (!validation.success) {
+      res.status(400).json({
+        error: "Parâmetros de consulta inválidos",
+        details: validation.error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+
+      return;
+    }
+
+    const stories = await listStories(validation.data);
+
+    res.status(200).json(stories);
   } catch (error) {
     console.error("Erro ao listar obras:", error);
 
