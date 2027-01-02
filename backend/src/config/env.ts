@@ -13,6 +13,15 @@ const envSchema = z.object({
     .default("http://localhost:5173"),
 
   DATABASE_URL: z.url().optional(),
+
+  SUPABASE_URL: z.url(),
+
+  SUPABASE_SECRET_KEY: z.string().min(1),
+
+  SUPABASE_STORAGE_BUCKET: z
+    .string()
+    .min(1)
+    .default("quadria-media"),
 });
 
 const result = envSchema.safeParse(process.env);

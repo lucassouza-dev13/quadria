@@ -10,17 +10,22 @@
     "typecheck": "tsc --noEmit",
     "db:test": "tsx src/database/testConnection.ts",
     "migrate": "tsx src/database/migrate.ts",
-    "db:seed": "tsx src/database/seed.ts"
+    "db:seed": "tsx src/database/seed.ts",
+    "storage:test": "tsx src/scripts/testStorage.ts",
+    "image:test": "tsx src/scripts/testImage.ts",
+    "media:test": "tsx src/scripts/testMedia.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "pg": "^8.23.1",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
